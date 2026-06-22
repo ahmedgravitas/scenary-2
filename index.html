@@ -1,0 +1,614 @@
+:Cinematic Portal Zoom Scrollyteller:index.html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>THE HORIZON GATEWAY - Interactive Scroll</title>
+    <style>
+        :root {
+            --bg-color: #030308;
+            --accent-color: #8ecae6;
+            --sans-font: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            background-color: var(--bg-color);
+            color: #ffffff;
+            font-family: var(--sans-font);
+            overflow: hidden; /* Prevent default page bouncing while we hijack virtual scroll */
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* Loading Screen overlay */
+        #loader {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background-color: #020205;
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 1s ease, visibility 1s;
+        }
+
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 3px solid rgba(255, 255, 255, 0.1);
+            border-top-color: var(--accent-color);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .loader-text {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 4px;
+            color: rgba(255, 255, 255, 0.5);
+        }
+
+        /* Canvas stays fixed in background */
+        canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            display: block;
+        }
+
+       
+        .hud-panel {
+            position: fixed;
+            top: 40px;
+            left: 40px;
+            color: #ffffff;
+            z-index: 3;
+            pointer-events: none;
+        }
+
+        .hud-title {
+            font-size: 10px;
+            text-transform: uppercase;
+            color: rgba(255, 255, 255, 0.4);
+            letter-spacing: 5px;
+            margin-bottom: 6px;
+        }
+
+        .hud-value {
+            font-size: 18px;
+            font-weight: 300;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        .text-overlay {
+            position: fixed;
+            bottom: 65px;
+            left: 40px;
+            max-width: 450px;
+            z-index: 3;
+            pointer-events: none;
+            opacity: 0;
+            transform: translateY(20px);
+            transition: opacity 0.8s cubic-bezier(0.25, 1, 0.5, 1), transform 0.8s cubic-bezier(0.25, 1, 0.5, 1);
+        }
+
+        .text-overlay.active {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .phase-num {
+            font-size: 12px;
+            color: var(--accent-color);
+            letter-spacing: 3px;
+            text-transform: uppercase;
+            margin-bottom: 10px;
+            font-weight: 600;
+        }
+
+        .phase-title {
+            font-size: 32px;
+            font-weight: 300;
+            text-transform: uppercase;
+            letter-spacing: -0.5px;
+            line-height: 1.1;
+            margin-bottom: 15px;
+        }
+
+        .phase-desc {
+            font-size: 14px;
+            line-height: 1.7;
+            color: rgba(255, 255, 255, 0.55);
+        }
+
+        /* Interactive Sidebar Navigation Dots */
+        .progress-nav {
+            position: fixed;
+            right: 45px;
+            top: 50%;
+            transform: translateY(-50%);
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            z-index: 10;
+        }
+
+        .nav-anchor {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            cursor: pointer;
+            text-decoration: none;
+            color: white;
+            group: hover;
+        }
+
+        .nav-label {
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            color: rgba(255, 255, 255, 0);
+            margin-right: 15px;
+            transition: color 0.3s, opacity 0.3s;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .nav-anchor:hover .nav-label {
+            color: rgba(255, 255, 255, 0.8);
+            opacity: 1;
+        }
+
+        .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: rgba(255, 255, 255, 0.2);
+            border: 1px solid transparent;
+            transition: background-color 0.4s, transform 0.4s, border-color 0.4s;
+        }
+
+        .nav-anchor:hover .dot {
+            transform: scale(1.3);
+            background-color: rgba(255, 255, 255, 0.6);
+        }
+
+        .nav-anchor.active .dot {
+            background-color: var(--accent-color);
+            border-color: #ffffff;
+            transform: scale(1.5);
+        }
+
+        /* Click to Advance bottom trigger button */
+        .advance-trigger {
+            position: fixed;
+            bottom: 40px;
+            right: 40px;
+            color: rgba(255, 255, 255, 0.5);
+            z-index: 10;
+            cursor: pointer;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            padding: 10px 15px;
+            border-radius: 30px;
+            background-color: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: border-color 0.3s, color 0.3s, background-color 0.3s;
+        }
+
+        .advance-trigger:hover {
+            border-color: var(--accent-color);
+            color: #ffffff;
+            background-color: rgba(255, 255, 255, 0.1);
+        }
+
+        .arrow-icon {
+            display: inline-block;
+            transition: transform 0.3s;
+        }
+
+        .advance-trigger:hover .arrow-icon {
+            transform: translateY(3px);
+        }
+    </style>
+</head>
+<body>
+
+<div id="loader">
+    <div class="spinner"></div>
+    <div class="loader-text">Assembling Landscape Gates...</div>
+</div>
+
+<div class="hud-panel">
+    <div class="hud-title">Current Gate</div>
+    <div id="hudLocation" class="hud-value">Whispering Canopy</div>
+</div>
+
+<!-- SCENE TYPOGRAPHY LAYERS -->
+<div id="phase0" class="text-overlay active">
+    <div class="phase-num">I. The Forest Gate</div>
+    <h2 class="phase-title">Whispering Canopy</h2>
+    <p class="phase-desc">Beginning inside the mystical hollows of the ancient forest. Deep glowing wisps of blue light scatter around the canopy as the dense tree limbs frame your starting perspective.</p>
+</div>
+
+<div id="phase1" class="text-overlay">
+    <div class="phase-num">II. The Path</div>
+    <h2 class="phase-title">The Wanderer's Trail</h2>
+    <p class="phase-desc">Transitioning out into the deep woods. A lone hiker marches down a structured trail, guiding you toward a massive clearing of raw celestial light ahead.</p>
+</div>
+
+<div id="phase2" class="text-overlay">
+    <div class="phase-num">III. The Sanctuary</div>
+    <h2 class="phase-title">The Celestial Horizon</h2>
+    <p class="phase-desc">Emerging entirely onto a vast, perfectly reflective twilight lake. A mystical temple rests on a solitary island, anchored under the giant canvas of a glittering cosmos.</p>
+</div>
+
+<!-- INTERACTIVE NAVIGATION BAR -->
+<div class="progress-nav">
+    <div class="nav-anchor active" onclick="jumpToScene(0)" id="anchor0">
+        <span class="nav-label">Canopy Entrance</span>
+        <div class="dot"></div>
+    </div>
+    <div class="nav-anchor" onclick="jumpToScene(0.5)" id="anchor1">
+        <span class="nav-label">Wanderer Trail</span>
+        <div class="dot"></div>
+    </div>
+    <div class="nav-anchor" onclick="jumpToScene(1)" id="anchor2">
+        <span class="nav-label">Lake Sanctuary</span>
+        <div class="dot"></div>
+    </div>
+</div>
+
+<!-- INTERACTIVE BOTTOM ACTION -->
+<div class="advance-trigger" onclick="advanceToNextPhase()">
+    <span id="advanceLabel">Advance Journey</span>
+    <span class="arrow-icon">↓</span>
+</div>
+
+<canvas id="scrollyCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('scrollyCanvas');
+const ctx = canvas.getContext('2d');
+const loader = document.getElementById('loader');
+const hudLocation = document.getElementById('hudLocation');
+
+// Image paths matching uploaded files
+const ASSETS = {
+    forestMagic: './assets/cea2d12b17e3f4bb043ae74b2371def9.webp',       // Magic Forest Foreground
+    forestPath: './assets/original-bddbe646992f781c2271f579d5cb47cd.webp', // Forest Path
+    lakeTemple: './assets/original-60bfaaab609ec4c7e6c90141d4555709.webp'  // Starry Lake Temple
+};
+
+const images = {};
+let loadedAssets = 0;
+const totalAssets = Object.keys(ASSETS).length;
+
+// Preload graphic textures
+for (let key in ASSETS) {
+    images[key] = new Image();
+    images[key].src = ASSETS[key];
+    images[key].onload = () => {
+        loadedAssets++;
+        if (loadedAssets === totalAssets) {
+            loader.style.opacity = '0';
+            setTimeout(() => loader.style.display = 'none', 1000);
+            initEngine();
+        }
+    };
+}
+
+// Global Scroll Vectors
+let targetScroll = 0;
+let currentScroll = 0;
+const ease = 0.05; // Smoothing damping interpolation
+
+// Failsafe: Support direct wheel inputs
+window.addEventListener('wheel', (e) => {
+    targetScroll += e.deltaY * 0.0006;
+    targetScroll = Math.max(0, Math.min(1, targetScroll));
+});
+
+// Failsafe: Support Touch Screen Swipe Swaps
+let touchStartY = 0;
+window.addEventListener('touchstart', (e) => {
+    touchStartY = e.touches[0].clientY;
+});
+window.addEventListener('touchmove', (e) => {
+    const touchY = e.touches[0].clientY;
+    const deltaY = touchStartY - touchY;
+    targetScroll += deltaY * 0.0015;
+    targetScroll = Math.max(0, Math.min(1, targetScroll));
+    touchStartY = touchY;
+});
+
+// Interactive Button triggers
+function jumpToScene(val) {
+    targetScroll = val;
+}
+
+function advanceToNextPhase() {
+    if (targetScroll < 0.4) {
+        targetScroll = 0.5;
+    } else if (targetScroll < 0.9) {
+        targetScroll = 1.0;
+    } else {
+        targetScroll = 0.0; 
+    }
+}
+
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+
+const wisps = [];
+const leaves = [];
+const stars = [];
+
+function generateParticles() {
+    // Phase 1 wisps
+    for (let i = 0; i < 20; i++) {
+        wisps.push({
+            x: Math.random() * window.innerWidth,
+            y: Math.random() * window.innerHeight,
+            size: Math.random() * 6 + 4,
+            speedX: (Math.random() - 0.5) * 0.3,
+            speedY: (Math.random() - 0.5) * 0.2 - 0.1,
+            opacity: Math.random() * 0.5 + 0.3,
+            pulse: Math.random() * 0.02
+        });
+    }
+    // Phase 2 leaves
+    for (let i = 0; i < 25; i++) {
+        leaves.push({
+            x: Math.random() * window.innerWidth,
+            y: Math.random() * window.innerHeight,
+            size: Math.random() * 4 + 2,
+            speedX: Math.random() * 0.4 + 0.2,
+            speedY: Math.random() * 0.4 + 0.3,
+            angle: Math.random() * Math.PI
+        });
+    }
+    // Phase 3 sky stars
+    for (let i = 0; i < 100; i++) {
+        stars.push({
+            x: Math.random() * 2 - 1,
+            y: Math.random() * 2 - 1,
+            size: Math.random() * 1.5 + 0.5,
+            blinkSpeed: Math.random() * 0.04 + 0.02,
+            phase: Math.random() * Math.PI
+        });
+    }
+}
+generateParticles();
+
+// Helper: Custom Canvas Aspect-Ratio Cover drawing matrix with scaling and opacity control
+function drawImageCover(img, scale = 1, alpha = 1) {
+    if (alpha <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    const w = canvas.width * scale;
+    const h = canvas.height * scale;
+    const x = (canvas.width - w) / 2;
+    const y = (canvas.height - h) / 2;
+
+    const imgRatio = img.width / img.height;
+    const canvasRatio = canvas.width / canvas.height;
+    let sx, sy, sw, sh;
+
+    if (imgRatio > canvasRatio) {
+        sh = img.height;
+        sw = img.height * canvasRatio;
+        sx = (img.width - sw) * 0.5;
+        sy = 0;
+    } else {
+        sw = img.width;
+        sh = img.width / canvasRatio;
+        sx = 0;
+        sy = (img.height - sh) * 0.5;
+    }
+
+    ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+    ctx.restore();
+}
+
+// Track elements for automated typography fades
+const overlays = [
+    document.getElementById('phase0'),
+    document.getElementById('phase1'),
+    document.getElementById('phase2')
+];
+const anchors = [
+    document.getElementById('anchor0'),
+    document.getElementById('anchor1'),
+    document.getElementById('anchor2')
+];
+const advanceLabel = document.getElementById('advanceLabel');
+
+function updateDOMText(progress) {
+    let activeIndex = 0;
+    if (progress < 0.35) {
+        activeIndex = 0;
+        hudLocation.innerText = "Whispering Canopy";
+        advanceLabel.innerText = "Advance to Forest Trail";
+    } else if (progress < 0.75) {
+        activeIndex = 1;
+        hudLocation.innerText = "The Wanderer's Trail";
+        advanceLabel.innerText = "Advance to Sanctuary";
+    } else {
+        activeIndex = 2;
+        hudLocation.innerText = "Lake Sanctuary";
+        advanceLabel.innerText = "Restart Journey";
+    }
+
+    overlays.forEach((el, idx) => {
+        if (idx === activeIndex) {
+            el.classList.add('active');
+            anchors[idx].classList.add('active');
+        } else {
+            el.classList.remove('active');
+            anchors[idx].classList.remove('active');
+        }
+    });
+}
+
+function initEngine() {
+    renderLoop();
+}
+
+// ========================================================
+// CORE SCENE MIXER ENGINE (3D Forward Depth Portal)
+// ========================================================
+function renderLoop() {
+    currentScroll += (targetScroll - currentScroll) * ease;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+
+    let scale1 = 1.0;
+    let alpha1 = 0;
+    if (currentScroll < 0.45) {
+        let p = currentScroll / 0.45;
+        scale1 = 1.0 + (p * 5.5);
+        alpha1 = 1.0 - p;
+    }
+
+    let scale2 = 1.0;
+    let alpha2 = 0;
+    if (currentScroll < 0.45) {
+        let p = currentScroll / 0.45;
+        scale2 = 0.45 + (p * 0.55);
+        alpha2 = p;
+    } else if (currentScroll < 0.9) {
+        let p = (currentScroll - 0.45) / 0.45;
+        scale2 = 1.0 + (p * 5.5);
+        alpha2 = 1.0 - p;
+    }
+
+    
+    let scale3 = 1.0;
+    let alpha3 = 0;
+    if (currentScroll >= 0.45) {
+        let p = (currentScroll - 0.45) / 0.55;
+        scale3 = 0.45 + (p * 0.55);
+        alpha3 = p;
+    }
+
+    // DRAW SCENERY IN REVERSE (Z-INDEX ORDERING)
+    drawImageCover(images.lakeTemple, scale3, alpha3);
+    drawImageCover(images.forestPath, scale2, alpha2);
+    drawImageCover(images.forestMagic, scale1, alpha1);
+
+    // ----------------------------------------------------
+    // LAYER PARTICLES (Matched directly to transition scales)
+    // ----------------------------------------------------
+
+    // Magic Forest Wisps
+    if (alpha1 > 0) {
+        ctx.save();
+        ctx.globalAlpha = alpha1;
+        wisps.forEach(w => {
+            w.x += w.speedX;
+            w.y += w.speedY;
+            w.opacity += w.pulse;
+            if (w.opacity > 0.8 || w.opacity < 0.2) w.pulse = -w.pulse;
+            if (w.x < 0) w.x = window.innerWidth;
+            if (w.x > window.innerWidth) w.x = 0;
+            if (w.y < 0) w.y = window.innerHeight;
+
+            ctx.shadowBlur = w.size * 2;
+            ctx.shadowColor = 'rgba(142, 202, 230, 0.9)';
+            ctx.fillStyle = `rgba(224, 251, 252, ${w.opacity})`;
+            ctx.beginPath();
+            ctx.arc(w.x, w.y, w.size * 0.4, 0, Math.PI * 2);
+            ctx.fill();
+        });
+        ctx.restore();
+    }
+
+    // Falling Leaves on Forest Path
+    if (alpha2 > 0) {
+        ctx.save();
+        ctx.globalAlpha = alpha2;
+        leaves.forEach(l => {
+            l.x -= l.speedX;
+            l.y += l.speedY;
+            l.angle += 0.02;
+            if (l.y > window.innerHeight) l.y = -20;
+            if (l.x < -20) l.x = window.innerWidth;
+
+            ctx.fillStyle = 'rgba(229, 193, 88, 0.45)';
+            ctx.save();
+            ctx.translate(l.x, l.y);
+            ctx.rotate(l.angle);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, l.size * 1.5, l.size * 0.6, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        });
+        ctx.restore();
+    }
+
+    // Twinkling Star Cosmos
+    if (alpha3 > 0) {
+        ctx.save();
+        ctx.globalAlpha = alpha3;
+        stars.forEach(s => {
+            s.phase += s.blinkSpeed;
+            let flickerOpacity = 0.4 + Math.sin(s.phase) * 0.5;
+
+            // Subtle hyper-speed zoom vector outward
+            let zoom = 1.0 + ((currentScroll - 0.45) * 1.2);
+            let sx = cx + (s.x * cx) * zoom;
+            let sy = (cy - 120) + (s.y * cy) * zoom;
+
+            if (sx >= 0 && sx <= window.innerWidth && sy >= 0 && sy <= window.innerHeight) {
+                ctx.fillStyle = `rgba(255, 255, 255, ${flickerOpacity})`;
+                ctx.beginPath();
+                ctx.arc(sx, sy, s.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        });
+        ctx.restore();
+    }
+
+    // Update Text and DOM HUD elements
+    updateDOMText(currentScroll);
+
+    requestAnimationFrame(renderLoop);
+}
+</script>
+
+</body>
+</html>
